@@ -1,4 +1,4 @@
-# 🦞 拼豆像素生成器 | Perler Bead Generator
+# 🏪 小韩的拼豆店 v1.0 | Perler Bead Generator
 
 一个简单易用的 Web 服务，可以将图片转换为拼豆（Perler Bead）像素图案，并提供色号清单。
 
