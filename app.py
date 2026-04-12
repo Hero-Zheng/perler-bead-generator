@@ -7,8 +7,36 @@ import json
 from collections import Counter
 import os
 import csv
+import ssl
+import urllib.request
+import urllib.error
 
 app = Flask(__name__)
+
+
+def _fetch_url_bytes(url: str, timeout: int = 120) -> bytes:
+    """下载方舟返回的图片 URL。优先使用 certifi 根证书；仍失败可设 ARK_IMAGE_FETCH_SSL_INSECURE=1（仅建议内网/开发）。"""
+    req = urllib.request.Request(url, headers={'User-Agent': 'PerlerBeadGenerator/1.0'})
+    insecure = os.environ.get('ARK_IMAGE_FETCH_SSL_INSECURE', '').strip().lower() in ('1', 'true', 'yes', 'on')
+    if insecure:
+        ctx = ssl._create_unverified_context()
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            return r.read()
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        ctx = ssl.create_default_context()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            return r.read()
+    except urllib.error.URLError as e:
+        if 'CERTIFICATE_VERIFY_FAILED' in str(e) or 'certificate verify failed' in str(e).lower():
+            app.logger.warning(
+                '下载生成图 URL 时 SSL 校验失败。可设置环境变量 ARK_IMAGE_FETCH_SSL_INSECURE=1 后重启（仅可信网络），'
+                '或改用 ARK_IMAGE_RESPONSE_FORMAT=b64_json 避免二次下载。'
+            )
+        raise
 
 # ============================================================
 # 多品牌拼豆色号映射 (数据来源: github.com/maxcleme/beadcolors)
@@ -2444,6 +2472,168 @@ def get_colors():
     return jsonify(palette)
 
 
+def _load_dotenv_if_present():
+    """从项目根目录 .env 加载环境变量（不覆盖已在进程环境中的键）。"""
+    root = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(root, '.env')
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                key, _, val = line.partition('=')
+                key = key.strip()
+                val = val.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = val
+    except OSError:
+        pass
+
+
+def get_ark_api_key():
+    """
+    方舟 API Key：仅从 ARK_API_KEY 环境变量或项目根目录 .env 读取（不写入源码）。
+    本地可将 .env 置于仓库根目录（已在 .gitignore），或在启动前 export ARK_API_KEY。
+    """
+    _load_dotenv_if_present()
+    return (os.environ.get('ARK_API_KEY') or '').strip()
+
+
+def _ark_ai_prompt(grid_size: int) -> str:
+    return (
+        f'将输入图片转换为适合 {grid_size}×{grid_size} 尺寸拼豆的 Q 版卡通风格图像。'
+        '只保留图像最本质、最核心的特征，简化细节、弱化纹理，造型圆润可爱，轮廓清晰干净，'
+        '色彩高度概括，避免复杂线条与细碎色块，确保后续可轻松转为拼豆图案。'
+    )
+
+
+@app.route('/api/ai-config', methods=['GET'])
+def api_ai_config():
+    """供前端判断是否展示/启用 AI 图生图，避免未配置时误调接口。"""
+    import sys
+
+    has_key = bool(get_ark_api_key())
+    sdk_ok = True
+    try:
+        from volcenginesdkarkruntime import Ark  # noqa: F401
+    except ImportError:
+        sdk_ok = False
+
+    available = has_key and sdk_ok
+    hint = ''
+    if available:
+        hint = '使用火山方舟将当前图转为适合拼豆的 Q 版风格'
+    elif not sdk_ok and has_key:
+        hint = (
+            '已检测到 API Key，但当前运行服务的 Python 未安装方舟 SDK。'
+            '请用「正在使用的同一解释器」执行 pip install，然后重启 app.py。'
+        )
+    elif not sdk_ok:
+        hint = '未安装方舟 SDK：pip install "volcengine-python-sdk[ark]"'
+    elif not has_key:
+        hint = '未配置方舟 API Key（请设置环境变量 ARK_API_KEY 或使用根目录 .env），AI 生成已关闭'
+
+    return jsonify({
+        'available': available,
+        'has_key': has_key,
+        'sdk_ok': sdk_ok,
+        'hint': hint,
+        'python_executable': sys.executable,
+    })
+
+
+@app.route('/api/ai-enhance', methods=['POST'])
+def api_ai_enhance():
+    """调用火山方舟图生图，返回 PNG data URL，供前端替换上传图后继续拼豆流程。"""
+    if 'image' not in request.files:
+        return jsonify({'error': 'No image'}), 400
+
+    try:
+        from volcenginesdkarkruntime import Ark
+    except ImportError:
+        return jsonify({
+            'error': '未安装方舟 SDK，请执行: pip install "volcengine-python-sdk[ark]"'
+        }), 501
+
+    api_key = get_ark_api_key()
+    if not api_key:
+        return jsonify({'error': '未配置方舟 API Key'}), 503
+
+    try:
+        grid_size = int(request.form.get('grid_size', 50))
+        grid_size = min(max(grid_size, 10), 100)
+
+        raw = request.files['image'].stream.read()
+        if not raw:
+            return jsonify({'error': '空文件'}), 400
+
+        img_in = Image.open(io.BytesIO(raw)).convert('RGB')
+        max_side = int(os.environ.get('ARK_MAX_INPUT_SIDE', '2048'))
+        w, h = img_in.size
+        if max(w, h) > max_side:
+            scale = max_side / float(max(w, h))
+            img_in = img_in.resize(
+                (max(1, int(w * scale)), max(1, int(h * scale))),
+                Image.Resampling.LANCZOS,
+            )
+        buf_png = io.BytesIO()
+        img_in.save(buf_png, format='PNG', optimize=True)
+        b64_in = base64.b64encode(buf_png.getvalue()).decode()
+        image_ref = f'data:image/png;base64,{b64_in}'
+
+        base_url = os.environ.get('ARK_BASE_URL', 'https://ark.cn-beijing.volces.com/api/v3')
+        model = os.environ.get('ARK_IMAGE_MODEL', 'doubao-seedream-5-0-260128')
+        size = os.environ.get('ARK_IMAGE_SIZE', '2K')
+        wm_raw = os.environ.get('ARK_IMAGE_WATERMARK', 'true').strip().lower()
+        use_watermark = wm_raw in ('1', 'true', 'yes', 'on')
+        # 默认 b64_json：避免再请求 TOS/CDN URL，可绕过本机/公司代理上的 SSL 校验问题
+        resp_format = (os.environ.get('ARK_IMAGE_RESPONSE_FORMAT', 'b64_json') or 'b64_json').strip()
+
+        client = Ark(base_url=base_url, api_key=api_key)
+        resp = client.images.generate(
+            model=model,
+            prompt=_ark_ai_prompt(grid_size),
+            image=image_ref,
+            sequential_image_generation='disabled',
+            response_format=resp_format,
+            size=size,
+            stream=False,
+            watermark=use_watermark,
+        )
+
+        if not getattr(resp, 'data', None):
+            return jsonify({'error': '方舟 API 未返回图片数据'}), 502
+
+        item = resp.data[0]
+        out_url = getattr(item, 'url', None) or getattr(item, 'image_url', None)
+        out_b64 = getattr(item, 'b64_json', None)
+
+        image_bytes = None
+        if out_b64:
+            image_bytes = base64.b64decode(out_b64)
+        elif out_url:
+            image_bytes = _fetch_url_bytes(out_url, timeout=120)
+        else:
+            return jsonify({'error': 'API 响应中无 url 或 b64_json'}), 502
+
+        img_out = Image.open(io.BytesIO(image_bytes)).convert('RGB')
+        buf_out = io.BytesIO()
+        img_out.save(buf_out, format='PNG', optimize=True)
+        b64_out = base64.b64encode(buf_out.getvalue()).decode()
+
+        return jsonify({
+            'success': True,
+            'preview': f'data:image/png;base64,{b64_out}',
+            'source_url': out_url,
+        })
+    except Exception as e:
+        app.logger.exception('api_ai_enhance failed: %s', e)
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/api/preview', methods=['POST'])
 def api_preview():
     if 'image' not in request.files:
@@ -2611,4 +2801,5 @@ def download_image():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5001)
+    port = int(os.environ.get('PORT', '5001'))
+    app.run(debug=True, host='0.0.0.0', port=port)

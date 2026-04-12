@@ -2,3 +2,6 @@ Flask==3.0.0
 Pillow==10.1.0
 # numpy 1.26+ 需要 Python 3.9+；1.24.4 兼容 3.8
 numpy==1.24.4
+# 火山方舟图生图（可选，未安装则 AI 按钮会提示）
+volcengine-python-sdk[ark]>=1.0.0
+certifi>=2020.6.20

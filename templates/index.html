@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🏪 小韩的拼豆店 v1.0 | Perler Bead Generator</title>
+    <title>🦞 拼豆像素生成器 | Perler Bead Generator</title>
     <style>
 /* ── Reset & Variables ─────────────────────────────── */
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -60,6 +60,7 @@
                    margin: 14px; background: #FAFAFA; }
     .upload-area:hover { border-color: var(--blue); background: var(--blue-light); transform: scale(1.01); }
     .upload-area.has-file { padding: 16px 20px; border-style: solid; border-color: var(--blue); background: var(--blue-light); }
+    .upload-area.ai-source.has-file { border-color: #7C3AED; background: #F5F3FF; }
     .upload-icon { width: 60px; height: 60px; background: linear-gradient(135deg,#E8F2FF,#C0DEFF);
                    border-radius: 50%; display: flex; align-items: center; justify-content: center;
                    margin-bottom: 10px; transition: transform .2s; }
@@ -128,12 +129,17 @@
     .live-hint.ready { color: #2E7D32; }
     .live-hint.loading { color: var(--text-3); }
 
+    .ai-sdk-warn { margin: 10px 0 0; padding: 12px 14px; border-radius: var(--r3);
+                   background: #FFF8E1; color: #B45309; font-size: .8em; line-height: 1.5;
+                   border: 1px solid #FCD34D; white-space: pre-wrap; word-break: break-word; }
+    .ai-sdk-warn[hidden] { display: none !important; }
+
     /* ── Action Bar ────────────────────────────────────── */
     .action-bar { position: fixed; bottom: 0; left: 0; right: 0;
                   background: rgba(28,28,30,.96);
                   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
                   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-                  display: flex; gap: 10px; z-index: 200;
+                  display: flex; flex-wrap: wrap; gap: 10px; z-index: 200;
                   box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
     .btn { border: none; border-radius: 12px; font-family: var(--font); font-weight: 600;
            cursor: pointer; transition: all .2s; display: flex; align-items: center;
@@ -145,6 +151,10 @@
     .btn-primary:disabled { opacity: .4; cursor: not-allowed; transform: none; }
     .btn-ghost { background: rgba(255,255,255,.08); color: #fff; padding: 15px 16px; font-size: .88em; }
     .btn-ghost:hover { background: rgba(255,255,255,.14); }
+    .btn-ai { flex: 0 1 auto; min-width: 0; background: linear-gradient(135deg,#7C3AED 0%,#5B21B6 100%);
+             color: #fff; padding: 15px 12px; font-size: .82em; white-space: nowrap; }
+    .btn-ai:hover { filter: brightness(1.08); box-shadow: 0 4px 14px rgba(124,58,237,.45); }
+    .btn-ai:disabled { opacity: .35; cursor: not-allowed; filter: none; box-shadow: none; transform: none; }
 
     /* ── Loading ───────────────────────────────────────── */
     .loading-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6);
@@ -238,353 +248,178 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
+
 <body>
-<div class="container">
-    <header>
-        <h1>🏪 小韩的拼豆店 v1.0</h1>
-        <p>上传图片，自动生成拼豆像素图案 + 多品牌色号映射</p>
-    </header>
 
-    <!-- Upload card -->
-    <div class="card">
-        <div class="upload-area" id="uploadArea">
-            <div class="icon">📷</div>
-            <p>点击或拖拽图片到此处上传</p>
-            <p style="font-size:0.9em;color:var(--apple-text-secondary);margin-top:8px;">支持 JPG / PNG / GIF</p>
-            <input type="file" id="fileInput" accept="image/*">
-        </div>
+<!-- Nav -->
+<nav class="nav">
+    <a class="nav-back" href="javascript:history.back()">&#8249;</a>
+    <span class="nav-title">&#x1F3EA; 小韩的拼豆店 <span class="nav-badge">v2.1</span></span>
+</nav>
+<div class="blue-line"></div>
 
-        <div class="settings">
-            <div class="setting-group">
-                <label>拼豆品牌</label>
-                <select id="brandSelect">
-                    <option value="perler">Perler (美国)</option>
-                    <option value="hama">Hama (丹麦)</option>
-                    <option value="artkal">Artkal (意大利)</option>
-                    <option value="nabbi">Nabbi (法国)</option>
-                </select>
-            </div>
-            <div class="setting-group">
-                <label>网格大小</label>
-                <input type="range" id="gridSize" min="10" max="100" value="50">
-                <span class="value" id="gridSizeValue">50 × 50</span>
-            </div>
-            <div class="setting-group">
-                <label>最大颜色数</label>
-                <input type="range" id="maxColors" min="2" max="64" value="48">
-                <span class="value" id="maxColorsValue">48 色</span>
-            </div>
-        </div>
-
-        <!-- Live preview (shows when params change after upload) -->
-        <div class="live-preview-strip" id="livePreviewStrip">
-            <label>📺 参数变化时自动刷新预览</label>
-            <img id="livePreview" alt="Live preview">
-            <div class="live-hint">调整参数后稍候 0.5 秒自动更新</div>
-        </div>
-
-        <div class="btn-row">
-            <button class="btn" id="convertBtn" disabled>🎨 生成拼豆图案</button>
-        </div>
-
-        <div class="loading" id="loading">
-            <div class="spinner"></div>
-            <p>正在生成拼豆图案...</p>
-        </div>
-
-        <div class="error" id="error"></div>
-    </div>
-
-    <!-- Results card -->
-    <div class="card results" id="results">
-        <h2>🎉 生成结果</h2>
-        <div class="result-grid">
-            <div class="preview-container">
-                <h3>📱 拼豆图案预览</h3>
-                <img id="previewImage" class="preview-image" alt="Result">
-                <div class="actions" style="margin-top:16px;">
-                    <button class="btn btn-green btn-sm" id="downloadImgBtn">📷 下载 PNG 图</button>
-                    <button class="btn btn-orange btn-sm" id="downloadTxtBtn">📄 下载清单文件</button>
-                </div>
-            </div>
-
-            <div class="preview-container">
-                <h3>🎨 所需色号清单 <span style="font-size:0.75rem;color:var(--apple-text-secondary);font-weight:normal;">点击×可删除颜色</span></h3>
-                <div class="color-palette" id="colorPalette"></div>
-                <div class="delete-hint">💡 删除颜色后将自动用最接近的颜色替换整图对应色块</div>
-            </div>
-        </div>
-
-        <div class="preview-container" style="margin-top:32px;">
-            <h3>🔍 拼豆网格视图</h3>
-            <div id="beadGrid" class="bead-grid"></div>
-        </div>
-
-        <div class="actions">
-            <button class="btn" id="newImageBtn">🔄 上传新图片</button>
-        </div>
-    </div>
-
-    <footer>
-        <p>🏪 小韩的拼豆店 v1.0</p>
-    </footer>
+<!-- Toast -->
+<div class="toast" id="toast">
+    <i class="fas fa-check-circle" id="toastIcon"></i>
+    <span id="toastMsg"></span>
 </div>
 
-<script>
-    // ── Elements ──────────────────────────────────────────
-    const $uploadArea   = document.getElementById('uploadArea');
-    const $fileInput     = document.getElementById('fileInput');
-    const $brandSelect   = document.getElementById('brandSelect');
-    const $gridSize      = document.getElementById('gridSize');
-    const $maxColors     = document.getElementById('maxColors');
-    const $gridValue     = document.getElementById('gridSizeValue');
-    const $colorsValue   = document.getElementById('maxColorsValue');
-    const $convertBtn    = document.getElementById('convertBtn');
-    const $loading       = document.getElementById('loading');
-    const $results       = document.getElementById('results');
-    const $error         = document.getElementById('error');
-    const $liveStrip     = document.getElementById('livePreviewStrip');
-    const $livePreview   = document.getElementById('livePreview');
-    const $colorPalette  = document.getElementById('colorPalette');
-    const $beadGrid      = document.getElementById('beadGrid');
-    const $previewImage  = document.getElementById('previewImage');
+<!-- Loading -->
+<div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loadingText">正在生成拼豆图案&#8230;</div>
+    <div class="prog"><div class="prog-bar" id="progressBar" style="width:0%"></div></div>
+</div>
 
-    let currentFile   = null;
-    let currentResult = null;
-    let liveTimer     = null;
-    let deletedColors = new Set(); // 已删除的颜色code集合
+<!-- Content -->
+<div class="content">
 
-    // ── Slider labels ─────────────────────────────────────
-    $gridSize.addEventListener('input', () => {
-        $gridValue.textContent = `${$gridSize.value} × ${$gridSize.value}`;
-        triggerLivePreview();
-    });
-
-    $maxColors.addEventListener('input', () => {
-        $colorsValue.textContent = `${$maxColors.value} 色`;
-        triggerLivePreview();
-    });
-
-    $brandSelect.addEventListener('change', triggerLivePreview);
-
-    // ── Live preview: debounce 500ms ───────────────────────
-    function triggerLivePreview() {
-        if (!currentFile) return;
-        clearTimeout(liveTimer);
-        liveTimer = setTimeout(() => fetchLivePreview(), 500);
-    }
-
-    async function fetchLivePreview() {
-        $liveStrip.classList.add('show');
-        const formData = new FormData();
-        formData.append('image', currentFile);
-        formData.append('grid_size', $gridSize.value);
-        formData.append('max_colors', $maxColors.value);
-        formData.append('brand', $brandSelect.value);
-        formData.append('exclude_colors', JSON.stringify(Array.from(deletedColors)));
-        try {
-            const res  = await fetch('/api/preview', { method: 'POST', body: formData });
-            const data = await res.json();
-            if (data.success) {
-                $livePreview.src = data.preview;
-            }
-        } catch (_) {}
-    }
-
-    // ── File upload ────────────────────────────────────────
-    $uploadArea.addEventListener('click', () => $fileInput.click());
-
-    $uploadArea.addEventListener('dragover', e => {
-        e.preventDefault();
-        $uploadArea.classList.add('dragover');
-    });
-    $uploadArea.addEventListener('dragleave', () => $uploadArea.classList.remove('dragover'));
-    $uploadArea.addEventListener('drop', e => {
-        e.preventDefault();
-        $uploadArea.classList.remove('dragover');
-        if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
-    });
-
-    $fileInput.addEventListener('change', () => {
-        if ($fileInput.files[0]) handleFile($fileInput.files[0]);
-    });
-
-    function handleFile(file) {
-        if (!file.type.startsWith('image/')) { showError('请上传图片文件！'); return; }
-        currentFile = file;
-        deletedColors.clear();
-        $uploadArea.innerHTML = `
-            <div class="icon">✅</div>
-            <p class="filename">${file.name}</p>
-            <p class="change-hint">点击更换图片</p>
-        `;
-        $convertBtn.disabled = false;
-        hideError();
-        // Reset live preview
-        $liveStrip.classList.remove('show');
-        $livePreview.src = '';
-        clearTimeout(liveTimer);
-    }
-
-    // ── Convert ────────────────────────────────────────────
-    $convertBtn.addEventListener('click', async () => {
-        if (!currentFile) return;
-        $loading.classList.add('show');
-        $convertBtn.disabled = true;
-        hideError();
-        deletedColors.clear();
-
-        const formData = new FormData();
-        formData.append('image', currentFile);
-        formData.append('grid_size', $gridSize.value);
-        formData.append('max_colors', $maxColors.value);
-        formData.append('brand', $brandSelect.value);
-        formData.append('exclude_colors', JSON.stringify(Array.from(deletedColors)));
-
-        try {
-            const res  = await fetch('/api/convert', { method: 'POST', body: formData });
-            const data = await res.json();
-            if (data.success) {
-                currentResult = data;
-                displayResults(data);
-            } else {
-                showError(data.error || '生成失败，请重试');
-            }
-        } catch (_) {
-            showError('网络错误，请检查连接');
-        } finally {
-            $loading.classList.remove('show');
-            $convertBtn.disabled = false;
-        }
-    });
-
-    // ── Delete color functionality ─────────────────────────
-    async function deleteColor(code) {
-        deletedColors.add(code);
-        // 标记正在删除
-        document.querySelectorAll(`[data-color-code="${code}"]`).forEach(el => el.classList.add('deleting'));
-        // 重新请求生成
-        const formData = new FormData();
-        formData.append('image', currentFile);
-        formData.append('grid_size', $gridSize.value);
-        formData.append('max_colors', $maxColors.value);
-        formData.append('brand', $brandSelect.value);
-        formData.append('exclude_colors', JSON.stringify(Array.from(deletedColors)));
-        try {
-            const res  = await fetch('/api/convert', { method: 'POST', body: formData });
-            const data = await res.json();
-            if (data.success) {
-                currentResult = data;
-                displayResults(data);
-            }
-        } catch (_) {
-            deletedColors.delete(code);
-            showError('删除失败，请重试');
-        }
-    }
-
-    function displayResults(data) {
-        // Preview image
-        $previewImage.src = data.preview;
-
-        // Color palette with delete button and brand code
-        const brandLabel = { perler:'Perler', hama:'Hama', artkal:'Artkal', nabbi:'Nabbi' }[data.brand] || data.brand;
-        $colorPalette.innerHTML = data.bead_summary.map(bead => `
-            <div class="color-item" data-color-code="${bead.code}">
-                <div class="color-swatch" style="background:${bead.hex}"></div>
-                <div class="color-info">
-                    <div class="name">${bead.name}</div>
-                    <div class="code">${brandLabel} #${bead.brand_code}</div>
-                    <div class="count">${bead.count} 颗</div>
+    <!-- Upload Card -->
+    <div class="card fu">
+        <div class="card-header"><i class="fas fa-image"></i> 上传图片</div>
+        <div class="upload-area" id="uploadArea">
+            <div class="upload-icon"><i class="fas fa-cloud-arrow-up"></i></div>
+            <div class="upload-lbl">点击上传 &middot; JPG / PNG / GIF</div>
+            <div class="upload-sub">支持拖拽图片到这里</div>
+            <div class="upload-preview" id="uploadPreview">
+                <img class="upload-thumb" id="uploadThumb" src="" alt="">
+                <div class="upload-info">
+                    <div class="upload-name" id="uploadName"></div>
+                    <div class="upload-change" id="uploadChange">点击更换</div>
                 </div>
-                <button class="color-delete-btn" onclick="deleteColor('${bead.code}')" title="删除该颜色">×</button>
             </div>
-        `).join('');
+        </div>
+        <input type="file" id="fileInput" accept="image/*">
+    </div>
 
-        // Bead grid (no number labels, just color)
-        $beadGrid.style.gridTemplateColumns = `repeat(${data.grid_size}, 1fr)`;
-        $beadGrid.innerHTML = data.pixel_data.flatMap(row =>
-            row.map(p => `<div class="bead-cell" style="background:${p.h};"></div>`)
-        ).join('');
+    <!-- Settings Card -->
+    <div class="card fu fu1">
+        <div class="card-header"><i class="fas fa-sliders"></i> 拼豆设置</div>
 
-        $results.classList.add('show');
-        $results.scrollIntoView({ behavior: 'smooth' });
-    }
+        <!-- Brand Tabs -->
+        <div class="brand-section">
+            <div class="brand-section-label">选择品牌 <span style="color:var(--blue)">(15品牌 &middot; 2093色)</span></div>
+            <div class="brand-tabs" id="brandTabs"></div>
+        </div>
 
-    // ── Downloads ──────────────────────────────────────────
-    document.getElementById('downloadImgBtn').addEventListener('click', async () => {
-        if (!currentResult) return;
-        const res = await fetch('/api/download-image', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                pixel_data: currentResult.pixel_data,
-                grid_size:  currentResult.grid_size,
-                brand:      currentResult.brand
-            })
-        });
-        const blob = await res.blob();
-        dlBlob(blob, `${currentResult.brand}_bead_pattern.png`);
-    });
+        <!-- Grid Size -->
+        <div class="setting-row">
+            <div class="setting-lbl"><i class="fas fa-th-large"></i> 网格大小</div>
+            <div class="slider-wrap">
+                <input type="range" id="gridSlider" min="10" max="100" value="50">
+                <span class="setting-val" id="gridVal">50&times;50</span>
+            </div>
+        </div>
 
-    document.getElementById('downloadTxtBtn').addEventListener('click', async () => {
-        if (!currentResult) return;
-        const res  = await fetch('/api/download-pattern', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                grid_size:   currentResult.grid_size,
-                brand:       currentResult.brand,
-                pixel_data:  currentResult.pixel_data,
-                bead_summary:currentResult.bead_summary
-            })
-        });
-        const blob = await res.blob();
-        dlBlob(blob, 'perler_pattern.txt');
-    });
+        <!-- Max Colors -->
+        <div class="setting-row">
+            <div class="setting-lbl"><i class="fas fa-palette"></i> 最大颜色</div>
+            <div class="slider-wrap">
+                <input type="range" id="colorSlider" min="2" max="64" value="32">
+                <span class="setting-val" id="colorVal">32色</span>
+            </div>
+        </div>
+    </div>
 
-    function dlBlob(blob, filename) {
-        const url = URL.createObjectURL(blob);
-        const a   = Object.assign(document.createElement('a'), { href: url, download: filename });
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-    }
+    <!-- Pattern Zone -->
+    <div class="pattern-zone" id="patternZone">
+        <div class="pattern-card fu fu2">
+            <div class="pattern-card-header"><i class="fas fa-eye"></i> 实时预览</div>
+            <div class="pattern-card-body">
+                <img id="livePreview" alt="Live">
+                <div class="live-hint" id="liveHint">调整参数后自动更新&#8230;</div>
+            </div>
+        </div>
+    </div>
 
-    document.getElementById('newImageBtn').addEventListener('click', () => location.reload());
+    <!-- Results -->
+    <div id="results"></div>
 
-    // ── Helpers ─────────────────────────────────────────────
-    function showError(msg) { $error.textContent = msg; $error.classList.add('show'); }
-    function hideError()     { $error.classList.remove('show'); }
-</script>
+    <div class="ai-sdk-warn" id="aiSdkWarn" role="status" hidden></div>
+
+</div><!-- /content -->
+
+<!-- Action Bar -->
+<div class="action-bar" id="actionBar">
+    <button class="btn btn-ghost" id="resetBtn"><i class="fas fa-rotate-right"></i> 重置</button>
+    <button class="btn btn-ai" id="aiEnhanceBtn" disabled title="正在检测 AI 配置&#8230;"><i class="fas fa-sparkles"></i> AI 生成</button>
+    <button class="btn btn-primary" id="convertBtn" disabled><i class="fas fa-wand-magic-sparkles"></i> 生成拼豆</button>
+</div>
+
+
 <script>
 const $ = id => document.getElementById(id);
 
 const BRANDS = [
-    {id:'perler',      name:'Perler',      cnt:103},
-    {id:'perler_mini', name:'Perler Mini', cnt:41},
-    {id:'perler_caps', name:'Perler Caps', cnt:26},
-    {id:'hama',        name:'Hama Midi',   cnt:92},
-    {id:'hama_mini',   name:'Hama Mini',   cnt:78},
-    {id:'hama_maxi',   name:'Hama Maxi',   cnt:25},
-    {id:'artkal_a',    name:'Artkal A-2.6',cnt:145},
-    {id:'artkal_c',    name:'Artkal C-2.6',cnt:174},
-    {id:'artkal_m',    name:'Artkal M-2.6',cnt:174},
-    {id:'artkal_r',    name:'Artkal R-5mm',cnt:89},
-    {id:'artkal_s',    name:'Artkal S-5mm',cnt:199},
-    {id:'mard',        name:'Mard',        cnt:291},
-    {id:'nabbi',       name:'Nabbi',       cnt:30},
-    {id:'yant',        name:'Yant',        cnt:119},
-    {id:'diamondDotz', name:'Diamond Dotz',cnt:461},
+    {id:'perler',      name:'Perler',       cnt:103},
+    {id:'perler_mini', name:'Perler Mini',  cnt:41},
+    {id:'perler_caps', name:'Perler Caps',  cnt:26},
+    {id:'hama',        name:'Hama Midi',     cnt:92},
+    {id:'hama_mini',   name:'Hama Mini',    cnt:78},
+    {id:'hama_maxi',   name:'Hama Maxi',    cnt:25},
+    {id:'artkal_a',    name:'Artkal A-2.6',  cnt:145},
+    {id:'artkal_c',    name:'Artkal C-2.6', cnt:174},
+    {id:'artkal_m',    name:'Artkal M-2.6', cnt:174},
+    {id:'artkal_r',    name:'Artkal R-5mm', cnt:89},
+    {id:'artkal_s',    name:'Artkal S-5mm', cnt:199},
+    {id:'mard',        name:'Mard',          cnt:291},
+    {id:'nabbi',       name:'Nabbi',         cnt:30},
+    {id:'yant',        name:'Yant',          cnt:119},
+    {id:'diamondDotz', name:'Diamond Dotz', cnt:461},
 ];
 
 let selBrand = 'perler';
 let curFile = null;
 let curResult = null;
 let liveTimer = null;
+let aiFeatureAvailable = false;
+let aiUnavailableHint = '';
+const DEFAULT_LOADING_TEXT = '\u6b63\u5728\u751f\u6210\u62fc\u8c46\u56fe\u6848\u2026';
 
-// Init brand tabs
+function syncAiButtonState() {
+    const btn = $('aiEnhanceBtn');
+    btn.disabled = !curFile || !aiFeatureAvailable;
+    btn.title = aiFeatureAvailable
+        ? '\u7528\u5f53\u524d\u56fe\u7247\u8c03\u7528\u706b\u5c71\u65b9\u821f\u751f\u6210 Q \u7248\u62fc\u8c46\u53c2\u8003\u56fe'
+        : (aiUnavailableHint || 'AI \u4e0d\u53ef\u7528');
+}
+
+function updateAiSdkBanner(d) {
+    const el = $('aiSdkWarn');
+    if (!el) return;
+    if (d && d.has_key && d.sdk_ok === false) {
+        const py = d.python_executable || '';
+        const cmd = py
+            ? py + ' -m pip install "volcengine-python-sdk[ark]"'
+            : 'python3 -m pip install "volcengine-python-sdk[ark]"';
+        el.hidden = false;
+        el.textContent =
+            'AI \u6309\u94ae\u4e3a\u7070\u8272\uff1a\u5f53\u524d\u8fd0\u884c app.py \u7684 Python \u91cc\u672a\u5b89\u88c5\u706b\u5c71\u65b9\u821f SDK\u3002\n\n' +
+            '\u8bf7\u5148\u6267\u884c\uff1a\n' + cmd + '\n\n' +
+            '\u7136\u540e\u7528\u540c\u4e00\u4e2a python \u547d\u4ee4\u91cd\u542f\u672c\u9879\u76ee\u7684 app.py\u3002';
+    } else {
+        el.hidden = true;
+        el.textContent = '';
+    }
+}
+
+async function loadAiConfig() {
+    try {
+        const r = await fetch('/api/ai-config');
+        const d = await r.json();
+        aiFeatureAvailable = !!d.available;
+        aiUnavailableHint = d.hint || '';
+        updateAiSdkBanner(d);
+        syncAiButtonState();
+    } catch {
+        aiFeatureAvailable = false;
+        aiUnavailableHint = '\u65e0\u6cd5\u8fde\u63a5\u670d\u52a1\u5668\u68c0\u6d4b AI \u914d\u7f6e';
+        updateAiSdkBanner(null);
+        syncAiButtonState();
+    }
+}
+
+// Brand tabs init
 function initBrands() {
     const c = $('brandTabs');
     c.innerHTML = BRANDS.map(b =>
@@ -604,11 +439,11 @@ function initBrands() {
 
 // Sliders
 $('gridSlider').addEventListener('input', e => {
-    $('gridVal').textContent = e.target.value + '×' + e.target.value;
+    $('gridVal').textContent = e.target.value + '\u00D7' + e.target.value;
     triggerLive();
 });
 $('colorSlider').addEventListener('input', e => {
-    $('colorVal').textContent = e.target.value + '色';
+    $('colorVal').textContent = e.target.value + '\u8272';
     triggerLive();
 });
 
@@ -617,7 +452,7 @@ function triggerLive() {
     if (!curFile) return;
     clearTimeout(liveTimer);
     $('patternZone').classList.add('show');
-    $('liveHint').textContent = '正在生成…';
+    $('liveHint').textContent = '\u6b63\u5728\u751f\u6210\u2026';
     $('liveHint').className = 'live-hint loading';
     $('livePreview').classList.add('loading');
     liveTimer = setTimeout(fetchLive, 600);
@@ -634,7 +469,7 @@ async function fetchLive() {
         if (d.success) {
             $('livePreview').src = d.preview + '?t=' + Date.now();
             $('livePreview').classList.remove('loading');
-            $('liveHint').textContent = '✅ ' + $('gridSlider').value + '×' + $('gridSlider').value + ' · ' + $('colorSlider').value + '色';
+            $('liveHint').textContent = '\u2705 ' + $('gridSlider').value + '\u00D7' + $('gridSlider').value + ' \u00b7 ' + $('colorSlider').value + '\u8272';
             $('liveHint').className = 'live-hint ready';
         }
     } catch {}
@@ -658,6 +493,7 @@ $('uploadArea').addEventListener('drop', e => {
 
 function handleFile(file) {
     curFile = file;
+    $('uploadArea').classList.remove('ai-source');
     $('uploadThumb').src = URL.createObjectURL(file);
     $('uploadName').textContent = file.name;
     $('uploadArea').classList.add('has-file');
@@ -666,11 +502,53 @@ function handleFile(file) {
     $('uploadArea').querySelectorAll('.upload-lbl,.upload-sub').forEach(el => el.style.display = 'none');
     $('uploadPreview').classList.add('show');
     $('convertBtn').disabled = false;
+    syncAiButtonState();
     $('patternZone').classList.remove('show');
     $('results').innerHTML = '';
     hideToast();
     triggerLive();
 }
+
+async function dataUrlToFile(dataUrl, filename) {
+    const r = await fetch(dataUrl);
+    const blob = await r.blob();
+    return new File([blob], filename, { type: blob.type || 'image/png' });
+}
+
+// AI 图生图（火山方舟），生成后替换当前上传图并走原有预览/拼豆流程
+$('aiEnhanceBtn').addEventListener('click', async () => {
+    if (!curFile || !aiFeatureAvailable) return;
+    showLoading(true, '\u6b63\u5728\u8c03\u7528 AI \u56fe\u7247\u751f\u6210\uff0c\u8bf7\u7a0d\u5019\u2026');
+    $('aiEnhanceBtn').disabled = true;
+    $('convertBtn').disabled = true;
+    hideToast();
+    const fd = new FormData();
+    fd.append('image', curFile);
+    fd.append('grid_size', $('gridSlider').value);
+    try {
+        const r = await fetch('/api/ai-enhance', { method: 'POST', body: fd });
+        const d = await r.json();
+        if (d.success && d.preview) {
+            const f = await dataUrlToFile(d.preview, 'ai-bead-reference.png');
+            curFile = f;
+            $('uploadThumb').src = d.preview;
+            $('uploadName').textContent = 'AI \u751f\u6210\u53c2\u8003\u56fe';
+            $('uploadArea').classList.add('has-file', 'ai-source');
+            $('results').innerHTML = '';
+            $('patternZone').classList.add('show');
+            showToast('\u5df2\u5e94\u7528 AI \u56fe\u7247\uff0c\u53ef\u70b9\u300c\u751f\u6210\u62fc\u8c46\u300d\u6216\u67e5\u770b\u5b9e\u65f6\u9884\u89c8', true);
+            triggerLive();
+        } else {
+            showToast(d.error || 'AI \u751f\u6210\u5931\u8d25', false);
+        }
+    } catch {
+        showToast('\u7f51\u7edc\u9519\u8bef\uff0c\u8bf7\u68c0\u67e5\u8fde\u63a5', false);
+    } finally {
+        showLoading(false);
+        $('convertBtn').disabled = false;
+        syncAiButtonState();
+    }
+});
 
 // Convert
 $('convertBtn').addEventListener('click', async () => {
@@ -693,10 +571,10 @@ $('convertBtn').addEventListener('click', async () => {
             document.body.style.paddingBottom = '20px';
             setTimeout(() => $('results').scrollIntoView({behavior:'smooth',block:'start'}), 100);
         } else {
-            showToast(d.error || '生成失败', false);
+            showToast(d.error || '\u751f\u6210\u5931\u8d25', false);
         }
     } catch {
-        showToast('网络错误，请检查连接', false);
+        showToast('\u7f51\u7edc\u9519\u8bef\uff0c\u8bf7\u68c0\u67e5\u8fde\u63a5', false);
     } finally {
         showLoading(false);
         $('convertBtn').disabled = false;
@@ -713,23 +591,23 @@ function renderResults(d) {
     <div class="results show fu">
         <div class="card">
             <div class="stats-row">
-                <div class="stat-box"><div class="stat-n">${gs}×${gs}</div><div class="stat-l">网格</div></div>
-                <div class="stat-box hi"><div class="stat-n">${d.bead_summary.length}</div><div class="stat-l">颜色</div></div>
-                <div class="stat-box"><div class="stat-n">${total.toLocaleString()}</div><div class="stat-l">总珠子</div></div>
+                <div class="stat-box"><div class="stat-n">${gs}\u00D7${gs}</div><div class="stat-l">\u7f51\u683c</div></div>
+                <div class="stat-box hi"><div class="stat-n">${d.bead_summary.length}</div><div class="stat-l">\u989c\u8272</div></div>
+                <div class="stat-box"><div class="stat-n">${total.toLocaleString()}</div><div class="stat-l">\u603b\u73e0\u5b50</div></div>
             </div>
         </div>
 
         <div class="card fu fu1">
-            <div class="card-header"><i class="fas fa-image"></i> ${bName} 拼豆图案</div>
+            <div class="card-header"><i class="fas fa-image"></i> ${bName} \u62fc\u8c46\u56fe\u6848</div>
             <img class="pattern-img" src="${d.preview}" alt="Pattern">
             <div class="dl-row">
-                <div class="dl-btn dl-img" id="dlImg"><i class="fas fa-download"></i> 下载图片</div>
-                <div class="dl-btn dl-txt" id="dlTxt"><i class="fas fa-file-lines"></i> 下载清单</div>
+                <div class="dl-btn dl-img" id="dlImg"><i class="fas fa-download"></i> \u4e0b\u8f7d\u56fe\u7247</div>
+                <div class="dl-btn dl-txt" id="dlTxt"><i class="fas fa-file-lines"></i> \u4e0b\u8f7d\u6e05\u5355</div>
             </div>
         </div>
 
         <div class="card fu fu2">
-            <div class="card-header"><i class="fas fa-th"></i> 拼豆网格（${gs}×${gs}）</div>
+            <div class="card-header"><i class="fas fa-th"></i> \u62fc\u8c46\u7f51\u683c\uff08${gs}\u00D7${gs}\uff09</div>
             <div class="grid-scroll">
                 <div class="bead-grid" style="grid-template-columns:repeat(${gs},${cell}px);">
                     ${d.pixel_data.flatMap(row => row.map(p =>
@@ -740,7 +618,7 @@ function renderResults(d) {
         </div>
 
         <div class="card fu fu3">
-            <div class="card-header"><i class="fas fa-palette"></i> 所需色号（${d.bead_summary.length}色）</div>
+            <div class="card-header"><i class="fas fa-palette"></i> \u6240\u9700\u8272\u53f7\uff08${d.bead_summary.length}\u8272\uff09</div>
             <div class="palette-grid">
                 ${d.bead_summary.map(b => `
                     <div class="palette-item">
@@ -749,13 +627,13 @@ function renderResults(d) {
                             <div class="palette-name">${b.name}</div>
                             <div class="palette-code">#${b.brand_code}</div>
                         </div>
-                        <div class="palette-cnt">${b.count}颗</div>
+                        <div class="palette-cnt">${b.count}\u9897</div>
                     </div>
                 `).join('')}
             </div>
         </div>
 
-        <button class="new-btn" onclick="location.reload()"><i class="fas fa-plus"></i> 上传新图片</button>
+        <button class="new-btn" onclick="location.reload()"><i class="fas fa-plus"></i> \u4e0a\u4f20\u65b0\u56fe\u7247</button>
     </div>`;
 
     $('dlImg').addEventListener('click', downloadImage);
@@ -786,9 +664,11 @@ function dlBlob(blob, name) {
 
 $('resetBtn').addEventListener('click', () => location.reload());
 
-function showLoading(show) {
+function showLoading(show, text) {
     $('loadingOverlay').classList.toggle('show', show);
+    $('loadingText').textContent = text != null ? text : DEFAULT_LOADING_TEXT;
     if (show) { $('progressBar').style.width='30%'; setTimeout(()=>$('progressBar').style.width='70%', 400); }
+    else { $('progressBar').style.width='0'; }
 }
 function showToast(msg, ok=true) {
     const t = $('toast');
@@ -799,7 +679,10 @@ function showToast(msg, ok=true) {
 }
 function hideToast() { $('toast').classList.remove('show'); }
 
-initBrands();
+(async () => {
+    await loadAiConfig();
+    initBrands();
+})();
 </script>
 </body>
 </html>
